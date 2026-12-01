@@ -338,7 +338,7 @@ display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:.5rem 0; bord
 <li>「名前を付けて保存」で、保存先を<strong>自分のパソコン</strong>に選んで保存する（拡張子は.aly）</li>
 <li>ファイルの数だけ、1〜2を繰り返す</li>
 </ol>
-<p>保存した.aly ファイルは専用形式のため、このツールでレイアウトを開くことはできません（下の「ラベル屋さんの保存ファイルについて」を参照）。本ツールは .aly への対応を目指していますが、.aly は実験的取り込みで、再現できない要素があります。中に入っている<strong>文字だけ</strong>なら、このツールの「.aly から文字を取り込む（実験的）」で抜き出して流し込めます。大事なデザインは、退避ついでにラベル屋さん側でPDFでも書き出しておくと安心です。</p>
+<p>保存した .aly ファイルは専用形式ですが、ラベル屋さん10形式（中の document.data が JSON のもの）は、このツールの取り込みで用紙・レイアウトごと取り込めます（下の「ラベル屋さんの保存ファイルについて」を参照）。それ以外の形式は実験的取り込みで、再現できない要素がありますが、中に入っている<strong>文字だけ</strong>なら抜き出して流し込めます。大事なデザインは、退避ついでにラベル屋さん側でPDFでも書き出しておくと安心です。</p>
 </details>
 
 <div class="layout">
@@ -639,11 +639,11 @@ display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:.5rem 0; bord
 <summary>ラベル屋さんの保存ファイル（.aly）について／文字の取り込み</summary>
 <ul class="tight">
 <li>ラベル屋さんの保存形式は <strong>.aly</strong>（差し込み印刷用は.alym、旧バージョンは.lcx）です。エーワン公式マニュアルで確認した形式ですが、<strong>仕様は非公開の専用形式</strong>です。</li>
-<li>ラベル屋さん自身でも、PDFは「編集できない」ことが公式に明記されています。同じく、このツールでも <strong>.aly のレイアウトを開くことはできません</strong>。デザインは作り直しになります。</li>
-<li>代わりに、下の実験的取り込みで.aly /.alym の中から<strong>文字列だけ</strong>を抜き出し、各面に流し込むことができます。.aly は実験的取り込みで、再現できない要素があります（レイアウト・文字サイズ・画像は復元されません）。</li>
+<li>ラベル屋さん自身でも、PDFは「編集できない」ことが公式に明記されています。このツールでは、ラベル屋さん10形式の .aly（中の document.data が JSON のもの）は用紙・レイアウトごと取り込みますが、完全な再現は保証されません。それ以外の形式ではレイアウトを開くことはできず、デザインは作り直しになります。</li>
+<li>下の取り込みで .aly /.alym を読みます。JSON形式なら用紙・文字（位置・サイズ・太字・寄せ）・バーコード・QR・図形・連番・画像・差し込みデータを復元します。JSON形式でない場合は、<strong>文字列だけ</strong>を抜き出して各面に流し込む実験的取り込みになり、再現できない要素があります。</li>
 <li>本機能は利用者自身のファイルを読み取るためのもので、公式ソフトの解析を目的としたものではありません。暗号化等の保護がかかっているデータは読みません。</li>
 </ul>
-<p class="small">調査メモ： .aly は仕様が公式非公開の形式です。本ツールは、利用者が選んだファイルについて ZIP→XML の DOM 解析（要素名・属性・テキストノードを走査し、x/y/width/height/fontSize 等を持つ要素の文字は位置付きテキストとして再配置を試行）、Shift_JIS／UTF-8／UTF-16 の自動判定、可読文字列の候補一覧からの選択式流し込み、取り込みレポートに対応します。ただし<strong>実物の .aly サンプルが無いため、元のレイアウトの再現は検証できていません</strong>。サンプルファイルを提供いただければ精度を上げられます。</p>
+<p class="small">調査メモ： .aly は仕様が公式非公開の形式です。本ツールは、利用者が選んだファイルについて、まず ZIP 内の document.data（JSON）を解析する分岐で用紙・要素・差し込みデータの復元を試み、JSON が無い場合は ZIP→XML の DOM 解析（要素名・属性・テキストノードを走査し、x/y/width/height/fontSize 等を持つ要素の文字は位置付きテキストとして再配置を試行）、Shift_JIS／UTF-8／UTF-16 の自動判定、可読文字列の候補一覧からの選択式流し込み、取り込みレポートに対応します。JSON 分岐は本家で作成した実物テストファイルで、要素ごとの復元を検証済みです。</p>
 <label class="f mt" for="alyFile">.aly /.alym ファイルを選ぶ</label>
 <input type="file" id="alyFile" accept=".aly,.alym" />
 <p class="status" id="alyStatus" role="status"></p>
@@ -1590,7 +1590,11 @@ function genPDF(test){
   setStatus(els.pdfStatus, 'PDFを作成しています…', '');
   var pages = state.printRange === 'current' ? 1 : pageCount();
   var designs = collectDesigns(pages);
-  var jobs = designs.filter(function(d){ return d.img; }).map(function(d){ return loadImg(d.img).catch(function(){}); });
+  var jobs = [];
+  designs.forEach(function(d){
+    if(d.img) jobs.push(loadImg(d.img).catch(function(){}));
+    (d.objects || []).forEach(function(o){ if(o.type === 'image' && o.img) jobs.push(loadImg(o.img).catch(function(){})); });
+  });
   Promise.all(jobs).then(function(){ return document.fonts ? document.fonts.ready : null; }).then(function(){
     var jsPDF = window.jspdf.jsPDF;
     var doc = new jsPDF({unit:'mm', format:'a4', orientation:'portrait', compress:true});
@@ -1744,6 +1748,10 @@ els.importFile.addEventListener('change', function(){
 els.btnReset.addEventListener('click', function(){
   state.shared = emptyDesign(); state.cells = []; state.sel = 0;
   state.csv = {headers:[], rows:[]}; els.csvInfo.innerHTML = ''; els.csvChips.innerHTML = '';
+  els.alyReport.hidden = true; els.alyReport.innerHTML = '';
+  els.alyCandidates.hidden = true; els.alyCandList.innerHTML = '';
+  els.alyResult.hidden = true; els.alyText.value = '';
+  setStatus(els.alyStatus, '', '');
   syncCells(); setMode('same');
   setStatus(els.saveStatus, '内容を消去しました（シート設定は変更していません）。', 'ok');
 });
@@ -1755,6 +1763,7 @@ function extractStrings(t){
   m.forEach(function(s){
     s = s.replace(/\s+/g, ' ').trim();
     if(s.length < 2) return;
+    if(/^(this page contains the following errors|below is a rendering of the page|error on line \d)/i.test(s)) return;
     if(!/[\u3040-\u30FF\u3400-\u9FFF\w]/.test(s)) return;
     if(/^(true|false|null|xml|version|encoding|utf-8|shift_jis)$/i.test(s)) return;
     if(/^[0-9a-f]{16,}$/i.test(s)) return;
@@ -1767,6 +1776,10 @@ function extractFromText(txt){
   if(txt.indexOf('<') >= 0 && window.DOMParser){
     try{
       var doc = new DOMParser().parseFromString(txt, 'text/xml');
+      if(doc.getElementsByTagName('parsererror').length){
+        /* XMLとして読めなかった場合は、ブラウザのエラー文面を候補に混ぜずタグ除去後の文字列だけを拾う */
+        return extractStrings(txt.replace(/<[^>]+>/g, ' '));
+      }
       var all = doc.getElementsByTagName('*');
       for(var ei=0; ei<all.length; ei++){
         var el = all[ei], direct = '';
@@ -1807,6 +1820,245 @@ els.btnAlyCandFill.addEventListener('click', function(){
   state.sel = 0; syncEditor(); renderPreview(); persist();
   setStatus(els.alyStatus, lines.length + '件の候補を各面に流し込みました。', 'ok');
 });
+/* ===== .aly JSON形式（document.data）取り込み =====
+   ラベル屋さん10形式の .aly/.alym は ZIP で、中の document/document.data が
+   UTF-8 の JSON（fileVersion 6）。用紙・要素・差し込みまで構造化されているため、
+   見つかれば XML／文字列抽出より優先してこちらで復元する。 */
+function alyRgb(c, dflt){
+  if(!c || typeof c !== 'object') return dflt;
+  function h(v){ var n = Math.max(0, Math.min(255, Math.round(+v || 0))); var s = n.toString(16); return s.length < 2 ? '0' + s : s; }
+  return '#' + h(c.r) + h(c.g) + h(c.b);
+}
+function alyAlign(v){ return v === 1 ? 'center' : v === 2 ? 'right' : 'left'; }
+function alyMime(u8){
+  if(u8.length > 4 && u8[0] === 0x89 && u8[1] === 0x50 && u8[2] === 0x4E && u8[3] === 0x47) return 'image/png';
+  if(u8.length > 3 && u8[0] === 0xFF && u8[1] === 0xD8 && u8[2] === 0xFF) return 'image/jpeg';
+  if(u8.length > 4 && u8[0] === 0x47 && u8[1] === 0x49 && u8[2] === 0x46) return 'image/gif';
+  if(u8.length > 12 && u8[8] === 0x57 && u8[9] === 0x45 && u8[10] === 0x42 && u8[11] === 0x50) return 'image/webp';
+  if(u8.length > 2 && u8[0] === 0x42 && u8[1] === 0x4D) return 'image/bmp';
+  return 'image/png';
+}
+function alyB64(u8){
+  var s = '', i;
+  for(i = 0; i < u8.length; i += 8192){
+    s += String.fromCharCode.apply(null, u8.subarray(i, Math.min(i + 8192, u8.length)));
+  }
+  return btoa(s);
+}
+function alyStripIds(v){
+  if(Array.isArray(v)) return v.map(alyStripIds);
+  if(v && typeof v === 'object'){
+    var o = {};
+    Object.keys(v).forEach(function(k){ if(k !== 'id') o[k] = alyStripIds(v[k]); });
+    return o;
+  }
+  return v;
+}
+function importAlyJson(doc, zip){
+  var notes = [];
+  var counts = {text:0, rect:0, barcode:0, qr:0, image:0, serial:0};
+  var unknownTypes = {};
+  /* --- 用紙： frameArray[0] から設定。品番が内蔵DBにあればその品番として表示する --- */
+  var page = (doc.pageList || [])[0] || {};
+  var surface = (page.surfaces || [])[0] || {};
+  var frame = ((doc.frameArray || [])[0]) || ((surface.frameArray || [])[0]) || {};
+  var prod = null;
+  if(doc.productCode && window.__LT && window.__LT.applyProductByCode){
+    try{ prod = window.__LT.applyProductByCode(String(doc.productCode)); }catch(e){}
+  }
+  state.geo = {
+    cols: Math.max(1, parseInt(frame.col, 10) || 1), rows: Math.max(1, parseInt(frame.row, 10) || 1),
+    w: parseFloat(frame.width) || 10, h: parseFloat(frame.height) || 10,
+    ml: parseFloat(frame.leftMargin) || 0, mt: parseFloat(frame.topMargin) || 0,
+    gx: parseFloat(frame.horizontalPadding) || 0, gy: parseFloat(frame.verticalPadding) || 0
+  };
+  if(!prod) state.presetId = 'custom';
+  syncCells(); fillGeoInputs();
+  /* --- 差し込み（.alym）: insertionData から列と行を組み立てる --- */
+  var colByInsId = {}, insHeaders = [], insRows = null;
+  if(doc.useInsertion && doc.insertionData){
+    var idata = doc.insertionData, colArr = idata.columnDataArray || [];
+    var picked = [];
+    colArr.forEach(function(c, ci){
+      if(c && c.insertionId){
+        var h = String(c.headerText || '').trim() || ('列' + (ci + 1));
+        var rec = {idx: ci, header: h, prefix: c.prefix || '', suffix: c.suffix || ''};
+        picked.push(rec);
+        colByInsId[c.insertionId] = rec;
+        insHeaders.push(h);
+      }
+    });
+    if(picked.length){
+      insRows = (idata.rowDataArray || []).map(function(r){
+        var o = {};
+        picked.forEach(function(p){
+          var cell = (r.cellDataArray || [])[p.idx];
+          o[p.header] = cell && cell.content != null ? String(cell.content) : '';
+        });
+        return o;
+      });
+    }
+  }
+  function insText(layer, fallback){
+    var col = layer.insertionId ? colByInsId[layer.insertionId] : null;
+    if(col) return col.prefix + '{' + col.header + '}' + col.suffix;
+    return fallback;
+  }
+  /* --- 面デザイン: pageList[0].surfaces[0].designMap の "0" を復元する --- */
+  var designMap = surface.designMap || {};
+  var keys = Object.keys(designMap).sort(function(a, b){ return (+a) - (+b); });
+  var baseKey = keys.indexOf('0') >= 0 ? '0' : keys[0];
+  var base = baseKey != null ? designMap[baseKey] : null;
+  var diffFaces = 0;
+  if(base && keys.length > 1){
+    var baseNorm = JSON.stringify(alyStripIds(base));
+    keys.forEach(function(k){ if(k !== baseKey && JSON.stringify(alyStripIds(designMap[k])) !== baseNorm) diffFaces++; });
+  }
+  var objects = [];
+  var imgJobs = [];
+  var fontApprox = false;
+  function geom(o, layer){
+    o.x = parseFloat(layer.objectX) || 0; o.y = parseFloat(layer.objectY) || 0;
+    o.w = Math.max(1, parseFloat(layer.objectWidth) || 10); o.h = Math.max(1, parseFloat(layer.objectHeight) || 5);
+    o.angle = parseFloat(layer.objectRotate) || 0;
+  }
+  function walk(layer){
+    if(!layer || typeof layer !== 'object') return;
+    var t = layer.layerType;
+    if(t === 'group'){ (layer.layers || []).forEach(walk); return; }
+    if(t === 'number') return; /* 連番はトップレベルの numberLayers から復元する */
+    if(t === 'simpleText'){
+      var ti = layer.baseTextInfo || {};
+      if(ti.fontId) fontApprox = true;
+      var o = newObj('text');
+      o.text = insText(layer, String(layer.text == null ? '' : layer.text));
+      o.fontSize = parseFloat(ti.fontSize) || 11;
+      o.bold = !!ti.bold; o.italic = !!ti.italic; o.underline = !!ti.underline;
+      o.letterSpacing = parseFloat(ti.letterSpacing) || 0;
+      o.stroke = alyRgb(ti.textColor, '#14181c');
+      o.align = alyAlign(layer.horizontalAlignment);
+      o.vertical = !!layer.textOrientation;
+      o.wrap = !!layer.autoNewLine;
+      geom(o, layer);
+      objects.push(o); counts.text++;
+      return;
+    }
+    if(t === 'rectangle'){
+      var r = newObj('rect');
+      r.stroke = alyRgb(layer.strokeColor, '#14181c');
+      r.strokeW = layer.strokeWidth != null ? parseFloat(layer.strokeWidth) : 0.3;
+      r.noStroke = !!layer.noStroke;
+      r.fill = alyRgb(layer.fillColor, '#ffffff');
+      r.noFill = !(layer.fillType && +layer.fillType !== 0); /* 実測: fillType=0 は塗りなし */
+      r.radiusX = parseFloat(layer.horizontalRadius) || 0;
+      r.radiusY = parseFloat(layer.verticalRadius) || 0;
+      geom(r, layer);
+      objects.push(r); counts.rect++;
+      return;
+    }
+    if(t === 'barcode'){
+      var bt = +layer.barcodeType || 0;
+      var b = newObj(bt === 0 ? 'barcode-jan' : 'barcode-128');
+      if(bt !== 0) notes.push('バーコード種別（barcodeType: ' + layer.barcodeType + '）は未対応のため Code128 で代替しました。');
+      b.text = insText(layer, String(layer.text == null ? '' : layer.text).replace(/\s+$/, ''));
+      b.showNumber = layer.showNumber !== false;
+      geom(b, layer);
+      objects.push(b); counts.barcode++;
+      return;
+    }
+    if(t === 'qrcode'){
+      var q = newObj('qr');
+      q.text = insText(layer, String(layer.text == null ? '' : layer.text).replace(/\s+$/, ''));
+      geom(q, layer);
+      objects.push(q); counts.qr++;
+      return;
+    }
+    if(t === 'rasterImage'){
+      var im = newObj('image');
+      geom(im, layer);
+      objects.push(im); counts.image++;
+      var idx = (doc.layerImageMap || {})[layer.id];
+      var entry = null;
+      if(idx != null){
+        Object.keys(zip.files).forEach(function(n){
+          if(!zip.files[n].dir && new RegExp('(^|/)image_' + idx + '\\.i$').test(n)) entry = n;
+        });
+      }
+      if(entry){
+        imgJobs.push(zip.files[entry].async('uint8array').then(function(u8){
+          im.img = 'data:' + alyMime(u8) + ';base64,' + alyB64(u8);
+          return loadImg(im.img).catch(function(){});
+        }).catch(function(){ notes.push('画像ファイル（image_' + idx + '.i）を読み込めませんでした。'); }));
+      } else {
+        notes.push('画像要素に対応する画像ファイルが .aly 内に見つかりませんでした。');
+      }
+      return;
+    }
+    unknownTypes[t || '(不明)'] = (unknownTypes[t || '(不明)'] || 0) + 1;
+  }
+  if(base && base.layer) walk(base.layer);
+  /* --- 連番（トップレベル numberLayers） --- */
+  (doc.numberLayers || []).forEach(function(nl){
+    if(!nl || (nl.surfaceIndex != null && +nl.surfaceIndex !== 0)) return;
+    var ti2 = nl.textInfo || {};
+    if(ti2.fontId) fontApprox = true;
+    var s = newObj('serial');
+    s.serStart = nl.startNumber != null ? +nl.startNumber : 1;
+    s.serStep = nl.step != null ? +nl.step : 1;
+    s.serDigits = Math.max(1, +nl.digits || 1);
+    s.serPrefix = nl.prefix || ''; s.serSuffix = nl.suffix || '';
+    s.fontSize = parseFloat(ti2.fontSize) || 11;
+    s.bold = !!ti2.bold; s.italic = !!ti2.italic; s.underline = !!ti2.underline;
+    s.stroke = alyRgb(ti2.textColor, '#14181c');
+    s.align = alyAlign(nl.horizontalAlignment);
+    s.vertical = !!nl.textOrientation;
+    geom(s, nl);
+    objects.push(s); counts.serial++;
+  });
+  Object.keys(unknownTypes).forEach(function(t){ notes.push('未対応の要素（' + t + '）が ' + unknownTypes[t] + '件あり、復元できませんでした。'); });
+  if(fontApprox) notes.push('フォント名は近似です（元のフォントは標準のゴシックで代替しています）。');
+  if(keys.length > 1){
+    if(diffFaces) notes.push('面ごとに異なるデザインがあり、面1のデザインのみ復元しました（異なる面 ' + diffFaces + '件）。');
+    else notes.push('全 ' + keys.length + '面が同一デザインのため、全面モードで取り込みました。');
+  }
+  return Promise.all(imgJobs).then(function(){
+    pushHistory();
+    var d = emptyDesign();
+    d.objects = objects;
+    state.shared = d;
+    state.sel = 0; state.selObj = null;
+    if(insRows){
+      state.csv = {headers: insHeaders, rows: insRows};
+      els.csvInfo.innerHTML = '<span class="status ok">' + insRows.length + '行の差し込みデータを .alym から取り込みました。</span>';
+      els.csvChips.innerHTML = '<span class="tiny muted">差し込み列：</span><br/>' + insHeaders.map(function(h){ return '<span class="chip">{' + esc(h) + '}</span>'; }).join('');
+      setMode('csv');
+    } else {
+      setMode('same');
+    }
+    renderObjList();
+    var total = counts.text + counts.rect + counts.barcode + counts.qr + counts.image + counts.serial;
+    var parts = [];
+    if(counts.text) parts.push('文字 ' + counts.text + '件');
+    if(counts.rect) parts.push('四角 ' + counts.rect + '件');
+    if(counts.barcode) parts.push('バーコード ' + counts.barcode + '件');
+    if(counts.qr) parts.push('QRコード ' + counts.qr + '件');
+    if(counts.image) parts.push('画像 ' + counts.image + '件');
+    if(counts.serial) parts.push('連番 ' + counts.serial + '件');
+    var g = state.geo;
+    var rep = '取り込みレポート<br/>方式: JSON（document.data）を解析<br/>' +
+      '用紙: ' + (doc.productCode ? '品番 ' + esc(String(doc.productCode)) + (prod ? '（内蔵DBに収録）' : '（内蔵DB未収録）') + '／' : '') +
+      g.cols + '列×' + g.rows + '段・一片 ' + fmt(g.w) + '×' + fmt(g.h) + 'mm・左余白 ' + fmt(g.ml) + 'mm・上余白 ' + fmt(g.mt) + 'mm・間隔 横' + fmt(g.gx) + '／縦' + fmt(g.gy) + 'mm<br/>' +
+      '復元できた要素: ' + (parts.length ? parts.join('・') : 'なし') + '（合計 ' + total + '件）';
+    if(insRows) rep += '<br/>差し込み: 列 ' + insHeaders.map(function(h){ return esc(h); }).join('／') + '、データ ' + insRows.length + '行をCSV差し込みとして取り込みました。';
+    if(notes.length) rep += '<br/>近似・注意: ' + notes.map(function(n){ return esc(n); }).join('<br/>');
+    els.alyReport.hidden = false;
+    els.alyReport.innerHTML = rep;
+    els.alyResult.hidden = true;
+    els.alyCandidates.hidden = true;
+    setStatus(els.alyStatus, 'JSON形式の .aly を取り込みました（要素 ' + total + '件を復元）。プレビューとオブジェクト一覧で確認してください。', 'ok');
+    renderPreview(); updateVerify(); persist();
+  });
+}
 els.alyFile.addEventListener('change', function(){
   var f = this.files && this.files[0]; if(!f) return;
   window.__alyPositioned = [];
@@ -1837,21 +2089,37 @@ els.alyFile.addEventListener('change', function(){
     }
     if(u8[0] === 0x50 && u8[1] === 0x4B && window.JSZip){
       JSZip.loadAsync(buf).then(function(zip){
-        var names = Object.keys(zip.files).filter(function(n){ return !zip.files[n].dir; });
-        var chain = Promise.resolve();
-        names.forEach(function(n){
-          chain = chain.then(function(){
-            return zip.files[n].async('string').then(function(txt){
-              strings = strings.concat(extractFromText(txt));
-            }).catch(function(){});
-          });
+        /* 最優先: document.data（JSON）があれば JSON 分岐で用紙・要素ごと復元する */
+        var ddName = null;
+        Object.keys(zip.files).forEach(function(n){
+          if(!zip.files[n].dir && /(^|\/)document\.data$/.test(n)) ddName = n;
         });
-        chain.then(function(){ method = 'ZIPとして開き、中のXML/テキストから抽出'; finish(); });
+        if(ddName){
+          return zip.files[ddName].async('string').then(function(txt){
+            var doc = null;
+            try{ doc = JSON.parse(txt); }catch(e){}
+            if(doc && doc.pageList && doc.frameArray) return importAlyJson(doc, zip);
+            legacyZip(zip);
+          }).catch(function(){ legacyZip(zip); });
+        }
+        legacyZip(zip);
       }).catch(function(){
         method = 'ZIPとして開けなかったため、ファイル内の可読文字列を抽出';
         finishBinary();
       });
     } else finishBinary();
+    function legacyZip(zip){
+      var names = Object.keys(zip.files).filter(function(n){ return !zip.files[n].dir; });
+      var chain = Promise.resolve();
+      names.forEach(function(n){
+        chain = chain.then(function(){
+          return zip.files[n].async('string').then(function(txt){
+            strings = strings.concat(extractFromText(txt));
+          }).catch(function(){});
+        });
+      });
+      chain.then(function(){ method = 'ZIPとして開き、中のXML/テキストから抽出'; finish(); });
+    }
     function finishBinary(){
       if(!method) method = 'ファイル内の可読文字列を抽出';
       [ 'utf-16le', 'shift-jis', 'utf-8' ].forEach(function(enc){
@@ -1947,11 +2215,11 @@ function bwipRenderCanvas(o, hiRes){
   var text = bwipNormalize(bcid, applyTemplate(o.text, RENDER_ROW));
   if(!text) return null;
   var scale = hiRes ? 8 : 4;
-  var key = bcid + '|' + text + '|' + scale;
+  var key = bcid + '|' + text + '|' + scale + '|' + (o.showNumber === false ? 'n' : 't');
   if(key in bwipCache) return bwipCache[key];
   try{
     var cv = document.createElement('canvas');
-    lib.toCanvas(cv, {bcid:bcid, text:text, scale:scale, includetext:true, textxalign:'center', backgroundcolor:'FFFFFF', paddingwidth:6, paddingheight:4});
+    lib.toCanvas(cv, {bcid:bcid, text:text, scale:scale, includetext:o.showNumber !== false, textxalign:'center', backgroundcolor:'FFFFFF', paddingwidth:6, paddingheight:4});
     if(!cv.width || !cv.height){ bwipCache[key] = null; return null; }
     bwipCache[key] = cv;
     return cv;
@@ -1969,7 +2237,7 @@ function fmtDate(fmtStr){
 function serialText(o){
   var n = (o.serStart||1) + (o.serStep||1) * RENDER_IDX;
   var s = String(Math.abs(n)).padStart(o.serDigits||1, '0'); if(n < 0) s = '-' + s;
-  return (o.serPrefix||'') + s;
+  return (o.serPrefix||'') + s + (o.serSuffix||'');
 }
 function calendarLines(o){
   var ym = o.yearMonth || ''; var mm2 = ym.match(/(\d{4})[-/](\d{1,2})/);
@@ -1991,6 +2259,18 @@ function objTextLines(o){
   }
   return String(applyTemplate(o.text, RENDER_ROW)||'').split('\n');
 }
+/* 折り返し指定（.aly の autoNewLine 由来）のある文字オブジェクトは、幅に合わせて行を割る */
+function objRenderLines(o){
+  var lines = objTextLines(o);
+  if(o.wrap && o.type === 'text'){
+    var out = [];
+    lines.forEach(function(p){
+      wrapLines(p, o.fontSize || 11, !!o.bold, Math.max(1, o.w || 10)).forEach(function(l){ out.push(l); });
+    });
+    return out;
+  }
+  return lines;
+}
 function polyPoints(kind, x, y, w, h){
   var cx = x+w/2, cy = y+h/2, pts = [];
   if(kind==='triangle') pts = [[cx,y],[x+w,y+h],[x,y+h]];
@@ -2007,7 +2287,10 @@ function objectsSVG(d, ox, oy){
     var x = ox + o.x, y = oy + o.y;
     var rot = o.angle ? ' transform="rotate(' + o.angle + ' ' + (x+o.w/2) + ' ' + (y+o.h/2) + ')"' : '';
     out += '<g' + rot + '>';
-    if(o.type==='rect') out += '<rect x="'+x+'" y="'+y+'" width="'+o.w+'" height="'+o.h+'" fill="'+esc(o.fill)+'" stroke="'+esc(o.stroke)+'" stroke-width="0.3"/>';
+    if(o.type==='rect'){
+      var swR = o.strokeW != null ? o.strokeW : 0.3;
+      out += '<rect x="'+x+'" y="'+y+'" width="'+o.w+'" height="'+o.h+'" fill="'+(o.noFill ? 'none' : esc(o.fill))+'" stroke="'+((o.noStroke || !(swR > 0)) ? 'none' : esc(o.stroke))+'" stroke-width="'+swR+'"' + (o.radiusX ? ' rx="'+o.radiusX+'" ry="'+(o.radiusY || o.radiusX)+'"' : '') + '/>';
+    }
     else if(o.type==='circle') out += '<ellipse cx="'+(x+o.w/2)+'" cy="'+(y+o.h/2)+'" rx="'+(o.w/2)+'" ry="'+(o.h/2)+'" fill="'+esc(o.fill)+'" stroke="'+esc(o.stroke)+'" stroke-width="0.3"/>';
     else if(['triangle','pentagon','hexagon','star','arrow'].indexOf(o.type)>=0) out += '<polygon points="'+polyPoints(o.type,x,y,o.w,o.h)+'" fill="'+esc(o.fill)+'" stroke="'+esc(o.stroke)+'" stroke-width="0.3"/>';
     else if(o.type==='line'||o.type==='line-arrow') out += '<line x1="'+x+'" y1="'+(y+o.h/2)+'" x2="'+(x+o.w)+'" y2="'+(y+o.h/2)+'" stroke="'+esc(o.stroke)+'" stroke-width="0.5"/>' + (o.type==='line-arrow' ? '<polygon points="'+(x+o.w)+','+(y+o.h/2)+' '+(x+o.w-2.5)+','+(y+o.h/2-1.4)+' '+(x+o.w-2.5)+','+(y+o.h/2+1.4)+'" fill="'+esc(o.stroke)+'"/>' : '');
@@ -2017,10 +2300,12 @@ function objectsSVG(d, ox, oy){
       if(burl){ out += '<rect x="'+x+'" y="'+y+'" width="'+o.w+'" height="'+o.h+'" fill="#fff"/><image href="' + burl + '" x="'+x+'" y="'+y+'" width="'+o.w+'" height="'+o.h+'" preserveAspectRatio="none"/>'; }
       else {
         var bc = barcodeBits(o);
-        if(bc){ var mw = o.w / bc.bits.length, bx = ''; for(var bi=0;bi<bc.bits.length;bi++) if(bc.bits.charAt(bi)==='1') bx += '<rect x="'+(x+bi*mw).toFixed(2)+'" y="'+y+'" width="'+mw.toFixed(2)+'" height="'+(o.h-3)+'" fill="#000"/>'; out += '<rect x="'+x+'" y="'+y+'" width="'+o.w+'" height="'+o.h+'" fill="#fff"/>' + bx + '<text x="'+(x+o.w/2)+'" y="'+(y+o.h-0.6)+'" font-size="2.6" text-anchor="middle" font-family="monospace" fill="#000">' + esc(bc.label) + '</text>'; }
+        if(bc){ var mw = o.w / bc.bits.length, bx = ''; for(var bi=0;bi<bc.bits.length;bi++) if(bc.bits.charAt(bi)==='1') bx += '<rect x="'+(x+bi*mw).toFixed(2)+'" y="'+y+'" width="'+mw.toFixed(2)+'" height="'+(o.showNumber === false ? o.h : o.h-3)+'" fill="#000"/>'; out += '<rect x="'+x+'" y="'+y+'" width="'+o.w+'" height="'+o.h+'" fill="#fff"/>' + bx + (o.showNumber === false ? '' : '<text x="'+(x+o.w/2)+'" y="'+(y+o.h-0.6)+'" font-size="2.6" text-anchor="middle" font-family="monospace" fill="#000">' + esc(bc.label) + '</text>'); }
         else out += '<text x="'+x+'" y="'+(y+3)+'" font-size="2.6" fill="#b3372c">コード値を確認してください</text>';
       }
     }
+    else if(o.type==='qr'){ out += qrSVG(applyTemplate(o.text, RENDER_ROW), Math.min(o.w, o.h), x, y); }
+    else if(o.type==='image'){ if(o.img) out += '<image href="' + o.img + '" x="' + x + '" y="' + y + '" width="' + o.w + '" height="' + o.h + '" preserveAspectRatio="none"/>'; }
     else if(o.type==='circular'){
       var txt = applyTemplate(o.text, RENDER_ROW) || '', r = Math.min(o.w,o.h)/2 - 1.5, cx2 = x+o.w/2, cy2 = y+o.h/2, fs = o.fontSize*25.4/72;
       for(var ci=0; ci<txt.length; ci++){ var ang = (ci / Math.max(txt.length,1)) * Math.PI * 2; out += '<text x="'+(cx2 + Math.cos(ang - Math.PI/2)*r).toFixed(2)+'" y="'+(cy2 + Math.sin(ang - Math.PI/2)*r + fs*0.35).toFixed(2)+'" font-size="'+fs.toFixed(2)+'" fill="'+esc(o.stroke)+'" text-anchor="middle" transform="rotate('+((ang*180/Math.PI)+90).toFixed(1)+' '+(cx2 + Math.cos(ang - Math.PI/2)*r).toFixed(2)+' '+(cy2 + Math.sin(ang - Math.PI/2)*r).toFixed(2)+')">' + esc(txt.charAt(ci)) + '</text>'; }
@@ -2034,7 +2319,7 @@ function objectsSVG(d, ox, oy){
       lines2.forEach(function(ln, li2){ var cells = ln.split(' │ '); cells.forEach(function(cell, cj2){ out += '<text x="'+(x + cw*cj2 + 1)+'" y="'+(y + rh*li2 + (o.fontSize*25.4/72)*0.9 + 0.6)+'" font-size="'+(o.fontSize*25.4/72).toFixed(2)+'" fill="'+esc(o.stroke)+'">' + esc(cell) + '</text>'; }); });
     }
     else {
-      var ls3 = objTextLines(o), fs3 = o.fontSize*25.4/72;
+      var ls3 = objRenderLines(o), fs3 = o.fontSize*25.4/72;
       if(o.vertical && (o.type==='text' || o.type==='date' || o.type==='serial')){
         var colW3 = fs3 * 1.35;
         ls3.forEach(function(ln2, li3){
@@ -2044,7 +2329,10 @@ function objectsSVG(d, ox, oy){
           }
         });
       } else {
-        ls3.forEach(function(ln2, li3){ out += '<text x="'+x+'" y="'+(y + fs3*(li3+0.9))+'" font-size="'+fs3.toFixed(2)+'" fill="'+esc(o.stroke)+'" font-family="' + (o.type==='calendar' ? 'monospace' : 'inherit') + '">' + esc(ln2) + '</text>'; });
+        var anch3 = o.align === 'center' ? 'middle' : o.align === 'right' ? 'end' : 'start';
+        var tx3 = o.align === 'center' ? x + o.w/2 : o.align === 'right' ? x + o.w : x;
+        var extra3 = (o.bold ? ' font-weight="700"' : '') + (o.italic ? ' font-style="italic"' : '') + (o.underline ? ' text-decoration="underline"' : '') + (anch3 !== 'start' ? ' text-anchor="' + anch3 + '"' : '');
+        ls3.forEach(function(ln2, li3){ out += '<text x="'+tx3+'" y="'+(y + fs3*(li3+0.9))+'" font-size="'+fs3.toFixed(2)+'" fill="'+esc(o.stroke)+'" font-family="' + (o.type==='calendar' ? 'monospace' : 'inherit') + '"' + extra3 + '>' + esc(ln2) + '</text>'; });
       }
     }
     out += '</g>';
@@ -2059,7 +2347,14 @@ function drawObjectsCanvas(g, d, S){
     if(o.angle){ g.translate(x+w/2, y+h/2); g.rotate(o.angle*Math.PI/180); g.translate(-(x+w/2), -(y+h/2)); }
     g.fillStyle = o.fill; g.strokeStyle = o.stroke; g.lineWidth = Math.max(1, 0.3*S);
     function poly(kind){ var pts = polyPoints(kind, o.x, o.y, o.w, o.h); var arr = pts.split(' ').map(function(p){ return p.split(',').map(Number); }); g.beginPath(); arr.forEach(function(p, idx){ if(idx===0) g.moveTo(p[0]*S, p[1]*S); else g.lineTo(p[0]*S, p[1]*S); }); g.closePath(); g.fill(); g.stroke(); }
-    if(o.type==='rect'){ g.fillRect(x,y,w,h); g.strokeRect(x,y,w,h); }
+    if(o.type==='rect'){
+      var swC = (o.strokeW != null ? o.strokeW : 0.3) * S;
+      g.beginPath();
+      if(o.radiusX && g.roundRect){ try{ g.roundRect(x, y, w, h, Math.min(o.radiusX * S, w / 2, h / 2)); }catch(e3){ g.rect(x, y, w, h); } }
+      else g.rect(x, y, w, h);
+      if(!o.noFill){ g.fillStyle = o.fill; g.fill(); }
+      if(!o.noStroke && swC > 0){ g.strokeStyle = o.stroke; g.lineWidth = swC; g.stroke(); }
+    }
     else if(o.type==='circle'){ g.beginPath(); g.ellipse(x+w/2, y+h/2, w/2, h/2, 0, 0, Math.PI*2); g.fill(); g.stroke(); }
     else if(['triangle','pentagon','hexagon','star','arrow'].indexOf(o.type)>=0) poly(o.type);
     else if(o.type==='line'||o.type==='line-arrow'){ g.beginPath(); g.moveTo(x, y+h/2); g.lineTo(x+w, y+h/2); g.stroke(); if(o.type==='line-arrow'){ g.beginPath(); g.moveTo(x+w, y+h/2); g.lineTo(x+w-2.5*S/ (300/25.4) * (300/25.4) / S * S, y+h/2); g.fillStyle=o.stroke; g.beginPath(); g.moveTo(x+w, y+h/2); g.lineTo(x+w-7*S/3, y+h/2-4*S/3); g.lineTo(x+w-7*S/3, y+h/2+4*S/3); g.closePath(); g.fill(); } }
@@ -2070,9 +2365,23 @@ function drawObjectsCanvas(g, d, S){
       if(bcv){ try{ g.drawImage(bcv, x, y, w, h); }catch(e2){ bcv = null; } }
       if(!bcv){
         var bc = barcodeBits(o);
-        if(bc){ g.fillStyle = '#000'; var mw = w / bc.bits.length; for(var bi=0;bi<bc.bits.length;bi++) if(bc.bits.charAt(bi)==='1') g.fillRect(x+bi*mw, y, Math.max(mw,1), h - 3*S); g.font = (2.6*S) + 'px monospace'; g.textAlign='center'; g.fillText(bc.label, x+w/2, y+h-2.4*S); g.textAlign='left'; }
+        if(bc){ g.fillStyle = '#000'; var mw = w / bc.bits.length; for(var bi=0;bi<bc.bits.length;bi++) if(bc.bits.charAt(bi)==='1') g.fillRect(x+bi*mw, y, Math.max(mw,1), o.showNumber === false ? h : h - 3*S); if(o.showNumber !== false){ g.font = (2.6*S) + 'px monospace'; g.textAlign='center'; g.fillText(bc.label, x+w/2, y+h-2.4*S); g.textAlign='left'; } }
         else { g.fillStyle = '#b3372c'; g.font = (2.6*S) + 'px sans-serif'; g.fillText('コード値を確認してください', x, y + 3*S); }
       }
+    }
+    else if(o.type==='qr'){
+      var qtxt2 = applyTemplate(o.text, RENDER_ROW), qr3 = qtxt2 ? makeQR(qtxt2) : null;
+      if(qr3){
+        var n3 = qr3.getModuleCount(), tot3 = Math.min(w, h), mod3 = tot3 / n3;
+        g.fillStyle = '#ffffff'; g.fillRect(x - mod3, y - mod3, tot3 + mod3 * 2, tot3 + mod3 * 2);
+        g.fillStyle = '#000000';
+        for(var q3r = 0; q3r < n3; q3r++) for(var q3c = 0; q3c < n3; q3c++)
+          if(qr3.isDark(q3r, q3c)) g.fillRect(x + q3c * mod3, y + q3r * mod3, Math.ceil(mod3), Math.ceil(mod3));
+      }
+    }
+    else if(o.type==='image'){
+      if(o.img && imgCache[o.img]) g.drawImage(imgCache[o.img], x, y, w, h);
+      else if(o.img) loadImg(o.img).catch(function(){});
     }
     else if(o.type==='circular'){
       var txt = applyTemplate(o.text, RENDER_ROW)||'', r = Math.min(w,h)/2 - 1.5*S, fs = o.fontSize*300/72;
@@ -2090,8 +2399,8 @@ function drawObjectsCanvas(g, d, S){
       rowsArr.slice(0, o.rows||2).forEach(function(rw, ri){ rw.split(',').slice(0, o.cols||2).forEach(function(cell, cj){ g.fillText(cell, x + cw*cj + 1*S, y + rh*ri + 1*S); }); });
     }
     else {
-      var ls = objTextLines(o), fs2 = o.fontSize*300/72;
-      g.font = fs2 + 'px ' + (o.type==='calendar' ? 'monospace' : FONT_STACK); g.fillStyle = o.stroke;
+      var ls = objRenderLines(o), fs2 = o.fontSize*300/72;
+      g.font = (o.italic ? 'italic ' : '') + (o.bold ? '700 ' : '') + fs2 + 'px ' + (o.type==='calendar' ? 'monospace' : FONT_STACK); g.fillStyle = o.stroke;
       if(o.vertical && (o.type==='text' || o.type==='date' || o.type==='serial')){
         var colW4 = fs2 * 1.35;
         g.textAlign = 'center';
@@ -2099,6 +2408,11 @@ function drawObjectsCanvas(g, d, S){
           var cx6 = x + (ls.length - li) * colW4 - colW4 / 2;
           for(var vci2 = 0; vci2 < ln.length; vci2++) g.fillText(ln.charAt(vci2), cx6, y + fs2 * (vci2 + 0.95));
         });
+        g.textAlign = 'left';
+      } else if(o.align === 'center' || o.align === 'right'){
+        g.textAlign = o.align;
+        var txC = o.align === 'center' ? x + w / 2 : x + w;
+        ls.forEach(function(ln, li){ g.fillText(ln, txC, y + fs2*li + 1); });
         g.textAlign = 'left';
       } else {
         ls.forEach(function(ln, li){ g.fillText(ln, x, y + fs2*li + 1); });
@@ -2188,7 +2502,7 @@ function renderObjList(){
   els.objList.innerHTML = '';
   d.objects.slice().reverse().forEach(function(o){
     var row = document.createElement('div'); row.className = 'objrow' + (o.id===state.selObj?' sel':'') + (o.locked?' locked':'');
-    row.textContent = (o.locked?'🔒 ':'') + o.type + '：' + (o.type==='serial' ? '連番' : o.type==='date' ? '日付' : o.type==='calendar' ? 'カレンダー' : String(o.text||'').split('\n')[0].slice(0,18));
+    row.textContent = (o.locked?'🔒 ':'') + o.type + '：' + (o.type==='serial' ? '連番' : o.type==='date' ? '日付' : o.type==='calendar' ? 'カレンダー' : o.type==='qr' ? 'QRコード' : o.type==='image' ? '画像' : String(o.text||'').split('\n')[0].slice(0,18));
     row.addEventListener('click', function(){ state.selObj = o.id; renderObjList(); syncObjForm(); });
     els.objList.appendChild(row);
   });
@@ -2286,7 +2600,7 @@ els.paperSearch.addEventListener('input', buildPresetOptionsFiltered);
 els.inZoom.addEventListener('input', function(){ state.zoom = parseInt(this.value,10); els.zoomVal.textContent = state.zoom + '%'; var svg = els.sheetHost.querySelector('svg'); if(svg) svg.style.maxWidth = (520 * state.zoom / 100) + 'px'; });
 els.inStartCell.addEventListener('input', function(){ state.startCell = Math.max(1, parseInt(this.value,10)||1); renderPreview(); persist(); });
 els.inCopies.addEventListener('input', function(){ state.copies = Math.max(1, parseInt(this.value,10)||1); persist(); });
-function exportFace(mime, ext){ var d = editTarget(); RENDER_IDX = 0; RENDER_ROW = null; var jobs = d.img ? [loadImg(d.img).catch(function(){})] : []; Promise.all(jobs).then(function(){ var cv = labelCanvas(d, state.geo.w, state.geo.h); var a = document.createElement('a'); a.href = cv.toDataURL(mime); a.download = 'デザイン面.' + ext; document.body.appendChild(a); a.click(); setTimeout(function(){ a.remove(); }, 300); }); }
+function exportFace(mime, ext){ var d = editTarget(); RENDER_IDX = 0; RENDER_ROW = null; var jobs = []; if(d.img) jobs.push(loadImg(d.img).catch(function(){})); (d.objects || []).forEach(function(o){ if(o.type === 'image' && o.img) jobs.push(loadImg(o.img).catch(function(){})); }); Promise.all(jobs).then(function(){ var cv = labelCanvas(d, state.geo.w, state.geo.h); var a = document.createElement('a'); a.href = cv.toDataURL(mime); a.download = 'デザイン面.' + ext; document.body.appendChild(a); a.click(); setTimeout(function(){ a.remove(); }, 300); }); }
 els.btnPng.addEventListener('click', function(){ exportFace('image/png', 'png'); });
 els.btnJpg.addEventListener('click', function(){ exportFace('image/jpeg', 'jpg'); });
 renderTemplates();
@@ -2426,7 +2740,7 @@ function startCard(icon, title, desc, btnLabel, fn){
   var b = el('button', 'primary', btnLabel); b.type = 'button'; b.addEventListener('click', fn); c.appendChild(b);
   startCards.appendChild(c);
 }
-startCard('▤', 'ファイルを開く', 'ブラウザ内に保存したデザイン、書き出したJSON、ラベル屋さんの .aly ファイル（文字の取り込みのみ）から再開します。', '開く・保存の画面へ', function(){
+startCard('▤', 'ファイルを開く', 'ブラウザ内に保存したデザイン、書き出したJSON、ラベル屋さんの .aly ファイル（JSON形式はレイアウトごと取り込み）から再開します。', '開く・保存の画面へ', function(){
   var t = $('openPanel'); if(t) t.scrollIntoView({behavior:'smooth', block:'start'});
 });
 startCard('＋', '新規作成', '用紙を選ぶところから、新しいラベル・カードを作ります。', '用紙選択へ進む', function(){ goStage('paper'); });
@@ -3242,6 +3556,13 @@ function applyProduct(p){
   refreshSelLine();
   setProdStatus('品番 ' + p.code + '「' + (p.name || '') + '」を適用しました（' + geoText(p) + '）。', 'ok');
 }
+/* .aly（JSON形式）取り込みから品番表示を借りるためのフック: コードがDBにあれば適用して製品レコードを返す */
+if(window.__LT) window.__LT.applyProductByCode = function(code){
+  var p = findExact(String(code || ''));
+  if(!p) return null;
+  applyProduct(p);
+  return p;
+};
 
 /* ============ 検索・候補・未収録 ============ */
 var lastAppliedQuery = '';
